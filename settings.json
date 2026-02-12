@@ -1,0 +1,44 @@
+{
+  "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
+  },
+  "teammateMode": "tmux",
+  "permissions": {
+    "allow": [
+      "Bash",
+      "Read",
+      "Write",
+      "Edit",
+      "WebFetch"
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "bash ~/.claude/status-line.sh"
+  },
+  "spinnerVerbs": {
+    "mode": "replace",
+    "verbs": [
+      "Plunderin'",
+      "Swabbin' the deck",
+      "Hoistin' the mainsail",
+      "Chartin' a course",
+      "Walkin' the plank",
+      "Searchin' for treasure",
+      "Consultin' the map",
+      "Sailin' the seven seas",
+      "Battlin' the kraken",
+      "Raidin' the code",
+      "Buccaneerin'",
+      "Parleyin'",
+      "Commandeerin'",
+      "Pillagin' the codebase",
+      "Navigatin' by stars",
+      "Loadin' the cannons",
+      "Spyin' through the spyglass",
+      "Anchors aweigh",
+      "Settin' sail",
+      "Avast ye"
+    ]
+  }
+}
