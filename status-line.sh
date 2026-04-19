@@ -10,6 +10,21 @@ dir=$(echo "$full_dir" | rev | cut -d'/' -f1-3 | rev)
 used=$(echo "$input" | jq -r '.context_window.used_percentage // 0')
 added=$(echo "$input" | jq -r '.cost.total_lines_added // 0')
 removed=$(echo "$input" | jq -r '.cost.total_lines_removed // 0')
+model_id=$(echo "$input" | jq -r '.model.id // ""')
+
+# Rate limits (Pro/Max only; absent for API keys or before first response)
+five_hr=$(echo "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty')
+five_hr_reset=$(echo "$input" | jq -r '.rate_limits.five_hour.resets_at // empty')
+seven_day=$(echo "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty')
+seven_day_reset=$(echo "$input" | jq -r '.rate_limits.seven_day.resets_at // empty')
+
+# ── Model emoji (opus/sonnet/haiku → musical score / writing / leaf) ──
+case "$model_id" in
+  *opus*)   model_emoji="🎼" ;;
+  *sonnet*) model_emoji="📝" ;;
+  *haiku*)  model_emoji="🍃" ;;
+  *)        model_emoji="🤖" ;;
+esac
 
 # ── Git info ──
 branch=$(git symbolic-ref --short HEAD 2>/dev/null || echo "detached")
@@ -32,30 +47,43 @@ dim=$'\033[38;2;109;90;136m'
 lavender=$'\033[38;2;212;191;255m'
 reset=$'\033[0m'
 
-# ── Context window bar with color gradient ──
-filled=$(printf "%.0f" "$(echo "scale=0; $used / 10" | bc 2>/dev/null || echo 0)")
-bar=""
-for ((i=1; i<=10; i++)); do
-  if [ "$i" -le "$filled" ]; then
-    if [ "$i" -le 4 ]; then
-      bar="${bar}${green}▰${reset}"
-    elif [ "$i" -le 7 ]; then
-      bar="${bar}${yellow}▰${reset}"
+# ── Helpers ──
+render_bar() {
+  local pct=$1
+  local filled
+  filled=$(printf "%.0f" "$(echo "scale=0; $pct / 10" | bc 2>/dev/null || echo 0)")
+  local out=""
+  local i
+  for ((i=1; i<=10; i++)); do
+    if [ "$i" -le "$filled" ]; then
+      if [ "$i" -le 4 ]; then
+        out="${out}${green}▰${reset}"
+      elif [ "$i" -le 7 ]; then
+        out="${out}${yellow}▰${reset}"
+      else
+        out="${out}${pink}▰${reset}"
+      fi
     else
-      bar="${bar}${pink}▰${reset}"
+      out="${out}${dim}▱${reset}"
     fi
-  else
-    bar="${bar}${dim}▱${reset}"
-  fi
-done
+  done
+  printf "%s" "$out"
+}
 
-# ── Percentage color by level ──
-pct_color=$green
-if (( $(echo "$used >= 75" | bc -l 2>/dev/null || echo 0) )); then
-  pct_color=$pink
-elif (( $(echo "$used >= 50" | bc -l 2>/dev/null || echo 0) )); then
-  pct_color=$yellow
-fi
+pct_color_of() {
+  local pct=$1
+  if (( $(echo "$pct >= 75" | bc -l 2>/dev/null || echo 0) )); then
+    printf "%s" "$pink"
+  elif (( $(echo "$pct >= 50" | bc -l 2>/dev/null || echo 0) )); then
+    printf "%s" "$yellow"
+  else
+    printf "%s" "$green"
+  fi
+}
+
+# ── Context window bar ──
+bar=$(render_bar "$used")
+pct_color=$(pct_color_of "$used")
 
 # ── Git status summary ──
 git_status=""
@@ -69,14 +97,45 @@ sync=""
 [ "$ahead" -gt 0 ] 2>/dev/null && sync="${sync}${green}↑${ahead}${reset}"
 [ "$behind" -gt 0 ] 2>/dev/null && sync="${sync}${pink}↓${behind}${reset}"
 
-# ── Assemble ──
-printf "%s" \
-  "${cyan}👻 ${dir}${reset}" \
+# ── Line 1: model, dir, context, lines, git ──
+line1=$(printf "%s" \
+  "${cyan}${model_emoji} ${dir}${reset}" \
   "  ${dim}║${reset}  " \
-  "${bar}  ${pct_color}$(printf '%.0f' "$used")%%${reset}" \
+  "${bar}  ${pct_color}$(printf '%.0f' "$used")%${reset}" \
   "  ${dim}║${reset}  " \
   "${green}+${added}${reset} ${pink}-${removed}${reset}" \
   "  ${dim}║${reset}  " \
-  "${purple} ${branch}${reset}" \
-  "$([ -n "$sync" ] && printf " ${sync}" || true)" \
-  "  ${git_status}"
+  "${purple} ${branch}${reset}" \
+  "$([ -n "$sync" ] && printf " %s" "$sync" || true)" \
+  "  ${git_status}")
+
+# ── Line 2: session usage (5h + 7d) ──
+line2=""
+if [ -n "$five_hr" ]; then
+  fh_bar=$(render_bar "$five_hr")
+  fh_col=$(pct_color_of "$five_hr")
+  fh_reset_str=""
+  if [ -n "$five_hr_reset" ]; then
+    fh_time=$(date -r "$five_hr_reset" +"%-l:%M%p" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+    [ -n "$fh_time" ] && fh_reset_str=" ${dim}rst${reset} ${lavender}${fh_time}${reset}"
+  fi
+  line2="${cyan}5h${reset} ${fh_bar} ${fh_col}$(printf '%.0f' "$five_hr")%${reset}${fh_reset_str}"
+fi
+if [ -n "$seven_day" ]; then
+  [ -n "$line2" ] && line2="${line2}  ${dim}║${reset}  "
+  sd_bar=$(render_bar "$seven_day")
+  sd_col=$(pct_color_of "$seven_day")
+  sd_reset_str=""
+  if [ -n "$seven_day_reset" ]; then
+    sd_time=$(date -r "$seven_day_reset" +"%a %-l%p" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+    [ -n "$sd_time" ] && sd_reset_str=" ${dim}rst${reset} ${lavender}${sd_time}${reset}"
+  fi
+  line2="${line2}${cyan}7d${reset} ${sd_bar} ${sd_col}$(printf '%.0f' "$seven_day")%${reset}${sd_reset_str}"
+fi
+
+# ── Output ──
+if [ -n "$line2" ]; then
+  printf "%s\n%s" "$line1" "$line2"
+else
+  printf "%s" "$line1"
+fi
